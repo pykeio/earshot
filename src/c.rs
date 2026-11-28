@@ -1,6 +1,6 @@
 use core::slice;
 
-use crate::{DefaultPredictor, Detector};
+use crate::{DefaultPredictor, Detector, Score};
 
 pub enum ESVoiceActivityDetector {}
 
@@ -30,11 +30,32 @@ pub extern "C" fn ESVoiceActivityDetectorReset(detector: *mut ESVoiceActivityDet
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn ESVoiceActivityDetectorPredictI16(detector: *mut ESVoiceActivityDetector, frame: *const i16, frame_len: usize) -> f32 {
-	unsafe { &mut *detector.cast::<Detector>() }.predict_i16(unsafe { slice::from_raw_parts(frame, frame_len) })
+pub extern "C" fn ESVoiceActivityDetectorPredictI16(detector: *mut ESVoiceActivityDetector, frame: *const i16, frame_len: usize) -> ESVoiceActivityScore {
+	ESVoiceActivityScore(
+		unsafe { &mut *detector.cast::<Detector>() }
+			.predict(unsafe { slice::from_raw_parts(frame, frame_len) })
+			.0
+	)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn ESVoiceActivityDetectorPredictF32(detector: *mut ESVoiceActivityDetector, frame: *const f32, frame_len: usize) -> f32 {
-	unsafe { &mut *detector.cast::<Detector>() }.predict_f32(unsafe { slice::from_raw_parts(frame, frame_len) })
+pub extern "C" fn ESVoiceActivityDetectorPredictF32(detector: *mut ESVoiceActivityDetector, frame: *const f32, frame_len: usize) -> ESVoiceActivityScore {
+	ESVoiceActivityScore(
+		unsafe { &mut *detector.cast::<Detector>() }
+			.predict(unsafe { slice::from_raw_parts(frame, frame_len) })
+			.0
+	)
+}
+
+#[repr(transparent)]
+pub struct ESVoiceActivityScore(i32);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ESVoiceActivityScore_ToQ15(score: ESVoiceActivityScore) -> u16 {
+	Score(score.0).as_q15()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ESVoiceActivityScore_ToF32(score: ESVoiceActivityScore) -> f32 {
+	Score(score.0).as_f32()
 }

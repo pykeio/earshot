@@ -1,8 +1,7 @@
 use core::{num::NonZeroU16, ops::Range, slice::ChunksExact};
 
 use crate::{
-	Detector, Predictor,
-	default_predictor::DefaultPredictor,
+	DefaultPredictor, DefaultPreprocessor, Detector, Predictor, Preprocessor,
 	frame::{FRAME_SIZE, Frame, Stereo}
 };
 
@@ -187,8 +186,8 @@ enum SegmenterState {
 	Voice { start: usize, silence_frames: u16 }
 }
 
-struct Segmenter<I, P = DefaultPredictor> {
-	detector: Detector<P>,
+struct Segmenter<I, P = DefaultPredictor, Q = DefaultPreprocessor> {
+	detector: Detector<P, Q>,
 	frames: I,
 	options: SegmenterOptions,
 	smoothed_prob: f32,
@@ -196,8 +195,8 @@ struct Segmenter<I, P = DefaultPredictor> {
 	state: SegmenterState
 }
 
-impl<I, P> Segmenter<I, P> {
-	fn new(detector: Detector<P>, frames: I, options: &SegmenterOptions) -> Self {
+impl<I, P, Q> Segmenter<I, P, Q> {
+	fn new(detector: Detector<P, Q>, frames: I, options: &SegmenterOptions) -> Self {
 		Segmenter {
 			detector,
 			frames,
@@ -209,12 +208,15 @@ impl<I, P> Segmenter<I, P> {
 	}
 }
 
-impl<F: Frame, I: ExactChunks<Item = F>, P: Predictor> Iterator for Segmenter<I, P> {
+impl<F: Frame, I: ExactChunks<Item = F>, P: Predictor, Q: Preprocessor> Iterator for Segmenter<I, P, Q> {
 	type Item = Segment;
 
 	fn next(&mut self) -> Option<Self::Item> {
 		while let Some(frame) = self.frames.next() {
-			let raw_score = self.detector.predict(frame).raw;
+			let n = self.n_frames;
+			self.n_frames += 1;
+
+			let raw_score = self.detector.predict(frame).as_f32();
 			self.smoothed_prob = self.options.smoothing_factor * self.smoothed_prob + (1.0 - self.options.smoothing_factor) * raw_score;
 
 			let is_voice = match self.state {
@@ -232,7 +234,7 @@ impl<F: Frame, I: ExactChunks<Item = F>, P: Predictor> Iterator for Segmenter<I,
 						*voice_frames += 1;
 						if *voice_frames >= self.options.start_delay.get() {
 							self.state = SegmenterState::Voice {
-								start: (self.n_frames + *voice_frames as usize).saturating_sub(self.options.preroll_frames as usize),
+								start: (n + 1 - *voice_frames as usize).saturating_sub(self.options.preroll_frames as usize),
 								silence_frames: 0
 							};
 						}
@@ -250,25 +252,22 @@ impl<F: Frame, I: ExactChunks<Item = F>, P: Predictor> Iterator for Segmenter<I,
 					if *silence_frames >= self.options.end_delay.get() {
 						let start = *start;
 						self.state = SegmenterState::Silence;
-						if self.n_frames - start >= self.options.min_duration as usize {
-							return Some(Segment { start, end: self.n_frames });
+						if n - start >= self.options.min_duration as usize {
+							return Some(Segment { start, end: n });
 						}
 					}
 				}
 			}
-
-			self.n_frames += 1;
 		}
 
-		if let SegmenterState::Voice { start, silence_frames } = self.state
-			&& silence_frames >= self.options.end_delay.get()
-			&& self.n_frames - start >= self.options.min_duration as usize
-		{
+		if let SegmenterState::Voice { start, .. } = self.state {
 			self.state = SegmenterState::Silence;
-			Some(Segment { start, end: self.n_frames })
-		} else {
-			None
+			if self.n_frames - start >= self.options.min_duration as usize {
+				return Some(Segment { start, end: self.n_frames });
+			}
 		}
+
+		None
 	}
 }
 
@@ -277,7 +276,7 @@ impl<F: Frame, I: ExactChunks<Item = F>, P: Predictor> Iterator for Segmenter<I,
 /// ```
 /// use earshot::{SegmenterOptions, segments};
 ///
-/// # let file = std::fs::read("testdata/1.wav").unwrap();
+/// # let file = std::fs::read("testdata/testset-audio-01.wav").unwrap();
 /// # let audio = unsafe { std::slice::from_raw_parts(file.as_ptr().add(44).cast::<i16>(), file.len() / 2) };
 /// #
 /// for segment in segments(audio, &SegmenterOptions::default()) {
@@ -300,20 +299,20 @@ impl<F: Frame, I: ExactChunks<Item = F>, P: Predictor> Iterator for Segmenter<I,
 /// }
 /// ```
 pub fn segments<T: IntoFrames>(data: T, options: &SegmenterOptions) -> impl Iterator<Item = Segment> + use<T> {
-	Segmenter::new(Detector::const_default(), data.into_frames(FRAME_SIZE), options)
+	Segmenter::new(Detector::default(), data.into_frames(FRAME_SIZE), options)
 }
 
-/// Returns an iterator over all voiced segments in an audio buffer using a custom [`Predictor`].
+/// Returns an iterator over all voiced segments in an audio buffer using a custom [`Detector`].
 ///
 /// See [`segments`] for more information.
 ///
 /// ```
-/// use earshot::{SegmenterOptions, segments_with_predictor};
+/// use earshot::{SegmenterOptions, segments_with_detector};
 ///
-/// # let file = std::fs::read("testdata/1.wav").unwrap();
+/// # let file = std::fs::read("testdata/testset-audio-01.wav").unwrap();
 /// # let samples = unsafe { std::slice::from_raw_parts(file.as_ptr().add(44).cast::<i16>(), file.len() / 2) };
 /// #
-/// for segment in segments_with_predictor(samples, earshot::DefaultPredictor::new(), &SegmenterOptions::default()) {
+/// for segment in segments_with_detector(samples, earshot::Detector::default(), &SegmenterOptions::default()) {
 /// 	println!(
 /// 		"Voice detected from {:.2}s - {:.2}s ({:.2}s)",
 /// 		segment.start_secs(),
@@ -322,8 +321,13 @@ pub fn segments<T: IntoFrames>(data: T, options: &SegmenterOptions) -> impl Iter
 /// 	);
 /// }
 /// ```
-pub fn segments_with_predictor<T: IntoFrames, P: Predictor>(data: T, predictor: P, options: &SegmenterOptions) -> impl Iterator<Item = Segment> + use<T, P> {
-	Segmenter::new(Detector::new(predictor), data.into_frames(FRAME_SIZE), options)
+pub fn segments_with_detector<T: IntoFrames, P: Predictor, Q: Preprocessor>(
+	data: T,
+	mut detector: Detector<P, Q>,
+	options: &SegmenterOptions
+) -> impl Iterator<Item = Segment> + use<T, P, Q> {
+	detector.reset();
+	Segmenter::new(detector, data.into_frames(FRAME_SIZE), options)
 }
 
 impl<'a> IntoFrames for &'a [i16] {

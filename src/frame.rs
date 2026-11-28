@@ -8,10 +8,14 @@ pub trait Frame {
 	fn len(&self) -> usize;
 
 	/// Returns an iterator over this frame's samples.
-	///
-	/// **The samples are expected to be in the range `[-32768, 32768]`** even though they are represented as `f32`
-	/// (which is usually `[-1, 1]`).
-	fn samples(self) -> impl ExactSizeIterator<Item = f32>;
+	fn samples(self) -> impl ExactSizeIterator<Item = i16>;
+}
+
+// more vectorizable than `as` cast at least on x86
+#[inline(always)]
+fn f32_to_i16(x: f32) -> i16 {
+	let shifted = (x * 32768.0).clamp(-32768.0, 32767.0) + 12582912.0; // 1.5 * 2^23
+	(shifted.to_bits() as i32 - 0x4B40_0000) as i16
 }
 
 impl Frame for &[f32] {
@@ -21,8 +25,8 @@ impl Frame for &[f32] {
 	}
 
 	#[inline]
-	fn samples(self) -> impl ExactSizeIterator<Item = f32> {
-		<[f32]>::iter(self).map(|x| x * 32768.0)
+	fn samples(self) -> impl ExactSizeIterator<Item = i16> {
+		<[f32]>::iter(self).map(|x| f32_to_i16(*x))
 	}
 }
 
@@ -34,8 +38,8 @@ impl Frame for &alloc::vec::Vec<f32> {
 	}
 
 	#[inline]
-	fn samples(self) -> impl ExactSizeIterator<Item = f32> {
-		<[f32]>::iter(self).map(|x| x * 32768.0)
+	fn samples(self) -> impl ExactSizeIterator<Item = i16> {
+		<[f32]>::iter(self).map(|x| f32_to_i16(*x))
 	}
 }
 
@@ -46,8 +50,8 @@ impl Frame for [f32; 256] {
 	}
 
 	#[inline]
-	fn samples(self) -> impl ExactSizeIterator<Item = f32> {
-		IntoIterator::into_iter(self).map(|x| x * 32768.0)
+	fn samples(self) -> impl ExactSizeIterator<Item = i16> {
+		IntoIterator::into_iter(self).map(f32_to_i16)
 	}
 }
 
@@ -58,8 +62,8 @@ impl Frame for &[i16] {
 	}
 
 	#[inline]
-	fn samples(self) -> impl ExactSizeIterator<Item = f32> {
-		<[i16]>::iter(self).map(|x| *x as f32)
+	fn samples(self) -> impl ExactSizeIterator<Item = i16> {
+		<[i16]>::iter(self).copied()
 	}
 }
 
@@ -71,8 +75,8 @@ impl Frame for &alloc::vec::Vec<i16> {
 	}
 
 	#[inline]
-	fn samples(self) -> impl ExactSizeIterator<Item = f32> {
-		<[i16]>::iter(self).map(|x| *x as f32)
+	fn samples(self) -> impl ExactSizeIterator<Item = i16> {
+		<[i16]>::iter(self).copied()
 	}
 }
 
@@ -83,8 +87,8 @@ impl Frame for [i16; 256] {
 	}
 
 	#[inline]
-	fn samples(self) -> impl ExactSizeIterator<Item = f32> {
-		IntoIterator::into_iter(self).map(|x| x as f32)
+	fn samples(self) -> impl ExactSizeIterator<Item = i16> {
+		IntoIterator::into_iter(self)
 	}
 }
 
@@ -97,7 +101,7 @@ impl<F: Frame> Frame for Stereo<F> {
 		self.0.len() / 2
 	}
 
-	fn samples(self) -> impl ExactSizeIterator<Item = f32> {
+	fn samples(self) -> impl ExactSizeIterator<Item = i16> {
 		StereoIter { iter: self.0.samples() }
 	}
 }
@@ -109,9 +113,9 @@ impl Frame for Stereo<[f32; 512]> {
 	}
 
 	#[inline]
-	fn samples(self) -> impl ExactSizeIterator<Item = f32> {
+	fn samples(self) -> impl ExactSizeIterator<Item = i16> {
 		StereoIter {
-			iter: IntoIterator::into_iter(self.0).map(|x| x * 32768.0)
+			iter: IntoIterator::into_iter(self.0).map(f32_to_i16)
 		}
 	}
 }
@@ -123,9 +127,9 @@ impl Frame for Stereo<[i16; 512]> {
 	}
 
 	#[inline]
-	fn samples(self) -> impl ExactSizeIterator<Item = f32> {
+	fn samples(self) -> impl ExactSizeIterator<Item = i16> {
 		StereoIter {
-			iter: IntoIterator::into_iter(self.0).map(|x| x as f32)
+			iter: IntoIterator::into_iter(self.0)
 		}
 	}
 }
@@ -134,18 +138,18 @@ struct StereoIter<I> {
 	iter: I
 }
 
-impl<I: Iterator<Item = f32>> Iterator for StereoIter<I> {
-	type Item = f32;
+impl<I: Iterator<Item = i16>> Iterator for StereoIter<I> {
+	type Item = i16;
 
 	fn next(&mut self) -> Option<Self::Item> {
 		let iter = self.iter.by_ref();
-		let a = iter.next()?;
-		let b = iter.next()?;
-		Some((a + b) * 0.5)
+		let a = iter.next()? as i32;
+		let b = iter.next()? as i32;
+		Some(((a + b) >> 1) as i16)
 	}
 }
 
-impl<I: Iterator<Item = f32> + ExactSizeIterator> ExactSizeIterator for StereoIter<I> {
+impl<I: Iterator<Item = i16> + ExactSizeIterator> ExactSizeIterator for StereoIter<I> {
 	fn len(&self) -> usize {
 		self.iter.len() / 2
 	}

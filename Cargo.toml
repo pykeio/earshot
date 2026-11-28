@@ -5,21 +5,21 @@ members = [
 
 [package]
 name = "earshot"
-version = "1.2.2"
+version = "2.0.0"
 description = "Ridiculously fast & accurate voice activity detection in pure Rust"
 repository = "https://github.com/pykeio/earshot"
 authors = [ "Carson M <carson@pyke.io>" ]
 license = "MIT OR Apache-2.0"
 edition = "2024"
 include = ["/src"]
-rust-version = "1.87"
+rust-version = "1.95"
 
 [features]
-default = [ "std" ]
+default = [ "std", "runtime-detection" ]
 std = [ "alloc" ]
+runtime-detection = [ "std" ]
 # Enables `Detector::new_boxed`
 alloc = []
-libm = [ "dep:libm" ]
 
 __ffi = []
 
@@ -29,14 +29,13 @@ strip = true
 codegen-units = 1
 lto = "fat"
 
-[dependencies]
-libm = { version = "0.2", optional = true }
-
 [dev-dependencies]
-criterion = "0.7"
 hound = "3.5"
 rubato = "0.16"
 itertools = "0.14"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+criterion = "0.7"
 
 [package.metadata.docs.rs]
 rustdoc-args = [ "--cfg", "docsrs" ]

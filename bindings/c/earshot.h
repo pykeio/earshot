@@ -14,6 +14,7 @@ extern "C" {
 #endif
 
 typedef struct ESVoiceActivityDetector ESVoiceActivityDetector;
+typedef int32_t ESVoiceActivityScore;
 
 /** Returns the size of an `ESVoiceActivityDetector` in bytes. */
 extern size_t ESVoiceActivityDetectorSize(void);
@@ -51,11 +52,8 @@ extern void ESVoiceActivityDetectorReset(ESVoiceActivityDetector *detector);
  * The frame:
  * - should be sampled at 16 KHz;
  * - should be exactly 256 samples (so 16 ms) in length.
- *
- * The output score is between `[0, 1]`. Scores over 0.5 can generally be considered voice, but the exact threshold
- * can be adjusted according to application-specific needs.
  */
-extern float ESVoiceActivityDetectorPredictI16(ESVoiceActivityDetector *detector, const int16_t *frame, size_t frameLen);
+extern ESVoiceActivityScore ESVoiceActivityDetectorPredictI16(ESVoiceActivityDetector *detector, const int16_t *frame, size_t frameLen);
 
 /**
  * Predicts the voice activity score of a single input frame of 32-bit floating-point PCM audio.
@@ -64,11 +62,29 @@ extern float ESVoiceActivityDetectorPredictI16(ESVoiceActivityDetector *detector
  * - should be sampled at 16 KHz;
  * - should be exactly 256 samples (so 16 ms) in length;
  * - should consist only of samples in the range [-1, 1].
+ */
+extern ESVoiceActivityScore ESVoiceActivityDetectorPredictF32(ESVoiceActivityDetector *detector, const float *frame, size_t frameLen);
+
+/**
+ * Returns the predicted voice score in Q15 format.
  *
  * The output score is between `[0, 1]`. Scores over 0.5 can generally be considered voice, but the exact threshold
  * can be adjusted according to application-specific needs.
  */
-extern float ESVoiceActivityDetectorPredictF32(ESVoiceActivityDetector *detector, const float *frame, size_t frameLen);
+extern uint16_t ESVoiceActivityScoreToQ15(ESVoiceActivityScore score);
+
+/**
+ * Returns the predicted voice score as a float.
+ *
+ * The output score is between `[0, 1]`. Scores over 0.5 can generally be considered voice, but the exact threshold
+ * can be adjusted according to application-specific needs.
+ */
+extern float ESVoiceActivityScoreToF32(ESVoiceActivityScore score);
+
+/** Returns `true` if the score predicts voice (default threshold 0.5). */
+static inline bool ESVoiceActivityScoreIsVoice(ESVoiceActivityScore score) {
+	return score >= 0;
+}
 
 #ifdef __cplusplus
 }
@@ -76,6 +92,49 @@ extern float ESVoiceActivityDetectorPredictF32(ESVoiceActivityDetector *detector
 #include <vector>
 
 namespace earshot {
+	struct Score {
+	public:
+		inline Score(ESVoiceActivityScore raw) {
+			this->score = raw;
+		}
+
+		/**
+		 * Returns the predicted voice score as a float.
+		 *
+		 * The output score is between `[0, 1]`. Scores over 0.5 can generally be considered voice, but the exact threshold
+		 * can be adjusted according to application-specific needs.
+		 */
+		inline float toFloat() {
+			return ESVoiceActivityScoreToF32(this->score);
+		}
+		/**
+		 * Returns the predicted voice score in Q15 format.
+		 *
+		 * The output score is between `[0, 1]`. Scores over 0.5 can generally be considered voice, but the exact threshold
+		 * can be adjusted according to application-specific needs.
+		 */
+		inline uint16_t toQ15() {
+			return ESVoiceActivityScoreToQ15(this->score);
+		}
+
+		/**
+		 * Returns the predicted voice score as a float.
+		 *
+		 * The output score is between `[0, 1]`. Scores over 0.5 can generally be considered voice, but the exact threshold
+		 * can be adjusted according to application-specific needs.
+		 */
+		inline operator float() {
+			return ESVoiceActivityScoreToF32(this->score);
+		}
+		/** Returns `true` if the score predicts voice (default threshold 0.5). */
+		inline operator bool() {
+			return this->score >= 0;
+		}
+
+	private:
+		ESVoiceActivityScore score;
+	};
+
 	class Detector {
 	public:
 		inline Detector() {
@@ -85,6 +144,13 @@ namespace earshot {
 			ESVoiceActivityDetectorRelease(this->_detector);
 		}
 
+		/**
+		 * Resets the internal state of the voice activity detector.
+		 *
+		 * The detector should be reset whenever:
+		 * - the recording device changes; or
+		 * - the detector is being used for a new audio sequence.
+		 */
 		inline void reset() {
 			ESVoiceActivityDetectorReset(this->_detector);
 		}
@@ -95,12 +161,9 @@ namespace earshot {
 		 * The frame:
 		 * - should be sampled at 16 KHz;
 		 * - should be exactly 256 samples (so 16 ms) in length.
-		 *
-		 * The output score is between `[0, 1]`. Scores over 0.5 can generally be considered voice, but the exact threshold
-		 * can be adjusted according to application-specific needs.
 		 */
-		inline float predict(int16_t *frame, size_t frame_len) {
-			return ESVoiceActivityDetectorPredictI16(this->_detector, frame, frame_len);
+		inline Score predict(int16_t *frame, size_t frame_len) {
+			return Score(ESVoiceActivityDetectorPredictI16(this->_detector, frame, frame_len));
 		}
 
 		/**
@@ -110,12 +173,9 @@ namespace earshot {
 		 * - should be sampled at 16 KHz;
 		 * - should be exactly 256 samples (so 16 ms) in length;
 		 * - should consist only of samples in the range [-1, 1].
-		 *
-		 * The output score is between `[0, 1]`. Scores over 0.5 can generally be considered voice, but the exact threshold
-		 * can be adjusted according to application-specific needs.
 		 */
-		inline float predict(float *frame, size_t frame_len) {
-			return ESVoiceActivityDetectorPredictF32(this->_detector, frame, frame_len);
+		inline Score predict(float *frame, size_t frame_len) {
+			return Score(ESVoiceActivityDetectorPredictF32(this->_detector, frame, frame_len));
 		}
 
 		/**
@@ -124,12 +184,9 @@ namespace earshot {
 		 * The frame:
 		 * - should be sampled at 16 KHz;
 		 * - should be exactly 256 samples (so 16 ms) in length.
-		 *
-		 * The output score is between `[0, 1]`. Scores over 0.5 can generally be considered voice, but the exact threshold
-		 * can be adjusted according to application-specific needs.
 		 */
-		inline float predict(std::vector<int16_t> &frame) {
-			return ESVoiceActivityDetectorPredictI16(this->_detector, frame.data(), frame.size());
+		inline Score predict(std::vector<int16_t> &frame) {
+			return Score(ESVoiceActivityDetectorPredictI16(this->_detector, frame.data(), frame.size()));
 		}
 
 		/**
@@ -139,12 +196,9 @@ namespace earshot {
 		 * - should be sampled at 16 KHz;
 		 * - should be exactly 256 samples (so 16 ms) in length;
 		 * - should consist only of samples in the range [-1, 1].
-		 *
-		 * The output score is between `[0, 1]`. Scores over 0.5 can generally be considered voice, but the exact threshold
-		 * can be adjusted according to application-specific needs.
 		 */
-		inline float predict(std::vector<float> &frame) {
-			return ESVoiceActivityDetectorPredictF32(this->_detector, frame.data(), frame.size());
+		inline Score predict(std::vector<float> &frame) {
+			return Score(ESVoiceActivityDetectorPredictF32(this->_detector, frame.data(), frame.size()));
 		}
 
 	private:

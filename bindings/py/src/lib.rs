@@ -1,19 +1,21 @@
 use std::borrow::Cow;
 
-use earshot::{DefaultPredictor, Detector as RustDetector};
+use earshot::{Detector as RustDetector, RuntimeDetectedPredictor, RuntimeDetectedPreprocessor};
 use numpy::PyArrayLike1;
 use pyo3::{exceptions::PyTypeError, prelude::*};
 
 #[pyclass(module = "earshot._earshot")]
 struct Detector {
-	inner: Box<RustDetector<DefaultPredictor>>
+	inner: Box<RustDetector<RuntimeDetectedPredictor, RuntimeDetectedPreprocessor>>
 }
 
 #[pymethods]
 impl Detector {
 	#[new]
 	fn new() -> Self {
-		Self { inner: RustDetector::default_boxed() }
+		Self {
+			inner: RustDetector::<RuntimeDetectedPredictor, RuntimeDetectedPreprocessor>::default_boxed()
+		}
 	}
 
 	fn reset(&mut self) {
@@ -29,7 +31,7 @@ impl Detector {
 		if frame.len() != 256 {
 			return Err(PyErr::new::<PyTypeError, _>("frame must be exactly 256 samples"));
 		}
-		Ok(self.inner.predict_i16(&frame))
+		Ok(self.inner.predict(&*frame).as_f32())
 	}
 
 	fn predict_f32(&mut self, frame: PyArrayLike1<'_, f32>) -> PyResult<f32> {
@@ -41,7 +43,7 @@ impl Detector {
 		if frame.len() != 256 {
 			return Err(PyErr::new::<PyTypeError, _>("frame must be exactly 256 samples"));
 		}
-		Ok(self.inner.predict_f32(&frame))
+		Ok(self.inner.predict(&*frame).as_f32())
 	}
 }
 
