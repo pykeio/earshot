@@ -14,6 +14,7 @@ Despite its ludicrous speed, Earshot is still quite accurate:
 |             | Silero v6   | 0.95      | 4.5% |
 |             | TEN VAD     | 0.93      | 7.2% |
 |             | **Earshot** | 0.94      | 6.6% |
+
 <sup>too lazy to do WebRTC FPR tests, sorry. it's very high, though.</sup>
 
 Earshot operates on 16 millisecond frames of mono/stereo audio sampled at 16000 Hz & supports streaming. Earshot detects voice in any language and is resilient to most kinds of environmental noise & recording setups (including upsampled G.711).
