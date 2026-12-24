@@ -49,6 +49,7 @@
 
 #![cfg_attr(all(not(feature = "std"), not(test)), no_std)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
+#![cfg_attr(feature = "portable-simd", feature(portable_simd))]
 
 #[cfg(feature = "alloc")]
 extern crate alloc;

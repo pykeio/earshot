@@ -20,6 +20,7 @@ std = [ "alloc" ]
 runtime-detection = [ "std" ]
 # Enables `Detector::new_boxed`
 alloc = []
+portable-simd = []
 
 __ffi = []
 

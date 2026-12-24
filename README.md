@@ -63,6 +63,8 @@ Earshot has specialized SIMD implementations for SSE2, AVX2, AVX-512, NEON, and 
 
 The C/C++ & Python bindings always use runtime detection, so you'll always get the fastest implementation.
 
+On nightly Rust, the `portable-simd` feature adds an implementation based on [`#![feature(portable_simd)]`](https://doc.rust-lang.org/nightly/core/simd/index.html) for other targets.
+
 ## Binary & memory size
 Each instance of `Detector` uses ~5 KiB of memory to store the audio buffer & neural network state. It uses an additional 4 KiB of stack at each `predict` call.
 

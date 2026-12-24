@@ -25,7 +25,7 @@ jobs:
         platform:
           - os: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -34,3 +34,14 @@ jobs:
       - name: Run tests
         run: |
           cargo test --verbose
+  test-portable-simd:
+    name: Run tests (portable-simd)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install nightly Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+      - name: Run tests
+        run: |
+          cargo test --verbose --features portable-simd

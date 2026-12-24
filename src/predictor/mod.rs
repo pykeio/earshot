@@ -136,7 +136,8 @@ impl CommonState {
 
 #[cfg(any(
 	all(any(target_arch = "x86", target_arch = "x86_64"), any(feature = "runtime-detection", target_feature = "sse2")),
-	all(target_arch = "wasm32", target_feature = "simd128")
+	all(target_arch = "wasm32", target_feature = "simd128"),
+	feature = "portable-simd"
 ))]
 pub(crate) mod simd128;
 
@@ -168,6 +169,10 @@ pub use self::neon::NEONPredictor;
 mod wasm;
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 pub use self::wasm::WasmSIMDPredictor;
+#[cfg(feature = "portable-simd")]
+mod portable;
+#[cfg(feature = "portable-simd")]
+pub use self::portable::PortableSIMDPredictor;
 
 #[cfg(feature = "runtime-detection")]
 pub enum RuntimeDetectedPredictor {
@@ -184,7 +189,10 @@ pub enum RuntimeDetectedPredictor {
 	NEON(NEONPredictor),
 
 	#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-	WASM(WasmSIMDPredictor)
+	WASM(WasmSIMDPredictor),
+
+	#[cfg(feature = "portable-simd")]
+	Portable(PortableSIMDPredictor)
 }
 
 #[cfg(feature = "runtime-detection")]
@@ -214,6 +222,18 @@ impl RuntimeDetectedPredictor {
 		#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 		return Self::WASM(WasmSIMDPredictor::new());
 
+		#[cfg(all(
+			feature = "portable-simd",
+			any(
+				all(target_arch = "arm", target_feature = "neon"),
+				all(any(target_arch = "powerpc", target_arch = "powerpc64"), target_feature = "altivec"),
+				all(any(target_arch = "riscv32", target_arch = "riscv64"), target_feature = "v"),
+				all(target_arch = "loongarch64", target_feature = "lsx"),
+				all(target_arch = "s390x", target_feature = "vector")
+			)
+		))]
+		return Self::Portable(PortableSIMDPredictor::new());
+
 		#[allow(unreachable_code)]
 		Self::Scalar(ScalarPredictor::new())
 	}
@@ -236,6 +256,9 @@ impl Predictor for RuntimeDetectedPredictor {
 			#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 			Self::WASM(p) => p.reset(),
 
+			#[cfg(feature = "portable-simd")]
+			Self::Portable(p) => p.reset(),
+
 			Self::Scalar(p) => p.reset()
 		}
 	}
@@ -254,6 +277,9 @@ impl Predictor for RuntimeDetectedPredictor {
 
 			#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 			Self::WASM(p) => p.normalize(features),
+
+			#[cfg(feature = "portable-simd")]
+			Self::Portable(p) => p.normalize(features),
 
 			Self::Scalar(p) => p.normalize(features)
 		}
@@ -274,6 +300,9 @@ impl Predictor for RuntimeDetectedPredictor {
 			#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 			Self::WASM(p) => p.predict(features, buffer),
 
+			#[cfg(feature = "portable-simd")]
+			Self::Portable(p) => p.predict(features, buffer),
+
 			Self::Scalar(p) => p.predict(features, buffer)
 		}
 	}
@@ -286,5 +315,15 @@ pub type DefaultPredictor = cfg_select! {
 	all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "sse2") => SSEPredictor,
 	all(target_arch = "aarch64", target_feature = "neon") => NEONPredictor,
 	all(target_arch = "wasm32", target_feature = "simd128") => WasmSIMDPredictor,
+	all(
+		feature = "portable-simd",
+		any(
+			all(target_arch = "arm", target_feature = "neon"),
+			all(any(target_arch = "powerpc", target_arch = "powerpc64"), target_feature = "altivec"),
+			all(any(target_arch = "riscv32", target_arch = "riscv64"), target_feature = "v"),
+			all(target_arch = "loongarch64", target_feature = "lsx"),
+			all(target_arch = "s390x", target_feature = "vector")
+		)
+	) => PortableSIMDPredictor,
 	_ => ScalarPredictor
 };

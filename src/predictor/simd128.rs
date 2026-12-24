@@ -204,7 +204,7 @@ unsafe fn input_layer1<V: v128>(features: &[i32; N_MELS * CONTEXT_FRAMES]) -> [C
 			let (mut lo, mut hi) = (zero, zero);
 			for t in (0..9).step_by(2) {
 				let (a, b) = (tap(&input, blk, t), if t + 1 < 9 { tap(&input, blk, t + 1) } else { zero });
-				let k = (LAYER1_KERNEL[t] as i16 as u16 as u32 | (if t + 1 < 9 { LAYER1_KERNEL[t + 1] as i16 as u16 as u32 } else { 0 }) << 16) as i32;
+				let k = transmute::<[i16; 2], i32>([LAYER1_KERNEL[t] as i16, if t + 1 < 9 { LAYER1_KERNEL[t + 1] as i16 } else { 0 }]);
 				let k = V::splat32(k);
 				lo = lo.add32(a.unpacklo16(b).madd(k));
 				hi = hi.add32(a.unpackhi16(b).madd(k));
@@ -277,7 +277,7 @@ unsafe fn input_layer2<V: v128>(input: &[Column<V>; LAYER1_COLS + 2]) -> [Column
 	unsafe {
 		let zero = V::zero();
 		let dw = depthwise::<V, LAYER2_COLS>(input, &LAYER2_KERNEL16.0);
-		let bias: Column<V> = [ld(&LAYER2_BIAS_Q15.0[0]), ld(&LAYER2_BIAS_Q15.0[8])];
+		let bias: Column<V> = [V::load(LAYER2_BIAS_Q15.0.as_ptr()), V::load(LAYER2_BIAS_Q15.0.as_ptr().add(8))];
 		let mut out = [[zero; 2]; LAYER2_COLS + 2];
 		for (dw, out) in dw.iter().zip(&mut out[1..=LAYER2_COLS]) {
 			let x = pointwise(dw, &LAYER2_PAIRS.0);

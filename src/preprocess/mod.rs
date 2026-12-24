@@ -52,7 +52,8 @@ const fn ring_offs(head: usize, i: usize) -> usize {
 #[cfg(any(
 	all(any(target_arch = "x86", target_arch = "x86_64"), any(feature = "runtime-detection", target_feature = "sse2")),
 	all(target_arch = "aarch64", any(feature = "runtime-detection", target_feature = "neon")),
-	all(target_arch = "wasm32", target_feature = "simd128")
+	all(target_arch = "wasm32", target_feature = "simd128"),
+	feature = "portable-simd"
 ))]
 pub(crate) mod simd128;
 
@@ -82,6 +83,10 @@ pub use self::neon::NEONPreprocessor;
 mod wasm;
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 pub use self::wasm::WasmSIMDPreprocessor;
+#[cfg(feature = "portable-simd")]
+mod portable;
+#[cfg(feature = "portable-simd")]
+pub use self::portable::PortableSIMDPreprocessor;
 
 #[cfg(feature = "runtime-detection")]
 pub enum RuntimeDetectedPreprocessor {
@@ -100,7 +105,10 @@ pub enum RuntimeDetectedPreprocessor {
 	NEON(NEONPreprocessor),
 
 	#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-	WASM(WasmSIMDPreprocessor)
+	WASM(WasmSIMDPreprocessor),
+
+	#[cfg(feature = "portable-simd")]
+	Portable(PortableSIMDPreprocessor)
 }
 
 #[cfg(feature = "runtime-detection")]
@@ -134,6 +142,18 @@ impl RuntimeDetectedPreprocessor {
 		#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 		return Self::WASM(WasmSIMDPreprocessor::new());
 
+		#[cfg(all(
+			feature = "portable-simd",
+			any(
+				all(target_arch = "arm", target_feature = "neon"),
+				all(any(target_arch = "powerpc", target_arch = "powerpc64"), target_feature = "altivec"),
+				all(any(target_arch = "riscv32", target_arch = "riscv64"), target_feature = "v"),
+				all(target_arch = "loongarch64", target_feature = "lsx"),
+				all(target_arch = "s390x", target_feature = "vector-enhancements-1")
+			)
+		))]
+		return Self::Portable(PortableSIMDPreprocessor::new());
+
 		#[allow(unreachable_code)]
 		Self::Scalar(FloatPreprocessor::new())
 	}
@@ -158,6 +178,9 @@ impl Preprocessor for RuntimeDetectedPreprocessor {
 			#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 			Self::WASM(p) => p.reset(),
 
+			#[cfg(feature = "portable-simd")]
+			Self::Portable(p) => p.reset(),
+
 			Self::Scalar(p) => p.reset()
 		}
 	}
@@ -179,21 +202,33 @@ impl Preprocessor for RuntimeDetectedPreprocessor {
 			#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 			Self::WASM(p) => p.process(samples, features),
 
+			#[cfg(feature = "portable-simd")]
+			Self::Portable(p) => p.process(samples, features),
+
 			Self::Scalar(p) => p.process(samples, features)
 		}
 	}
 }
 
-pub type DefaultPreprocessor =
-	cfg_select! {
-		feature = "runtime-detection" => RuntimeDetectedPreprocessor,
-		all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "avx512f", target_feature = "avx512bw") => AVX512Preprocessor,
-		all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "avx2", target_feature = "fma") => AVX2Preprocessor::<true>,
-		all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "avx2") => AVX2Preprocessor::<false>,
-		all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "sse2") => SSEPreprocessor,
-		all(target_arch = "aarch64", target_feature = "neon") => NEONPreprocessor,
-		all(target_arch = "wasm32", target_feature = "simd128") => WasmSIMDPreprocessor,
-		// FloatPreprocessor is definitely faster than fixed on x64, unsure about ARM
-		any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64") => FloatPreprocessor,
-		_ => FixedPreprocessor
-	};
+pub type DefaultPreprocessor = cfg_select! {
+	feature = "runtime-detection" => RuntimeDetectedPreprocessor,
+	all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "avx512f", target_feature = "avx512bw") => AVX512Preprocessor,
+	all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "avx2", target_feature = "fma") => AVX2Preprocessor::<true>,
+	all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "avx2") => AVX2Preprocessor::<false>,
+	all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "sse2") => SSEPreprocessor,
+	all(target_arch = "aarch64", target_feature = "neon") => NEONPreprocessor,
+	all(target_arch = "wasm32", target_feature = "simd128") => WasmSIMDPreprocessor,
+	all(
+		feature = "portable-simd",
+		any(
+			all(target_arch = "arm", target_feature = "neon"),
+			all(any(target_arch = "powerpc", target_arch = "powerpc64"), target_feature = "altivec"),
+			all(any(target_arch = "riscv32", target_arch = "riscv64"), target_feature = "v"),
+			all(target_arch = "loongarch64", target_feature = "lsx"),
+			all(target_arch = "s390x", target_feature = "vector-enhancements-1")
+		)
+	) => PortableSIMDPreprocessor,
+	// FloatPreprocessor is definitely faster than fixed on x64, unsure about ARM
+	any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64") => FloatPreprocessor,
+	_ => FixedPreprocessor
+};
