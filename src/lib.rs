@@ -117,16 +117,15 @@ impl Detector {
 	#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 	pub fn default_boxed() -> Box<Self> {
 		let mut boxed = alloc::boxed::Box::<Self>::new_uninit();
-		let mut detector = unsafe {
+		unsafe {
 			let boxed_ptr = boxed.as_mut_ptr();
 			core::ptr::write(&raw mut (*boxed_ptr).predictor, DefaultPredictor::new());
 			core::ptr::write(&raw mut (*boxed_ptr).preprocessor, DefaultPreprocessor::new());
+			core::ptr::write_bytes(&raw mut (*boxed_ptr).features, 0, 1);
+			core::ptr::write_bytes(&raw mut (*boxed_ptr).buffer, 0, 1);
+			core::ptr::write(&raw mut (*boxed_ptr).primed, false);
 			boxed.assume_init()
-		};
-		detector.features.fill(0);
-		detector.buffer.fill(0);
-		detector.primed = false;
-		detector
+		}
 	}
 }
 
@@ -148,16 +147,15 @@ impl<P: Predictor> Detector<P> {
 	#[inline]
 	pub fn new_boxed(predictor: P) -> Box<Self> {
 		let mut boxed = alloc::boxed::Box::<Self>::new_uninit();
-		let mut detector = unsafe {
+		unsafe {
 			let boxed_ptr = boxed.as_mut_ptr();
 			core::ptr::write(&raw mut (*boxed_ptr).predictor, predictor);
 			core::ptr::write(&raw mut (*boxed_ptr).preprocessor, DefaultPreprocessor::new());
+			core::ptr::write_bytes(&raw mut (*boxed_ptr).features, 0, 1);
+			core::ptr::write_bytes(&raw mut (*boxed_ptr).buffer, 0, 1);
+			core::ptr::write(&raw mut (*boxed_ptr).primed, false);
 			boxed.assume_init()
-		};
-		detector.features.fill(0);
-		detector.buffer.fill(0);
-		detector.primed = false;
-		detector
+		}
 	}
 }
 
